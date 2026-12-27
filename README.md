@@ -2,6 +2,8 @@
 
 A terminal UI for browsing Windows Event Log (`.evtx`) files, written in Rust with [ratatui](https://ratatui.rs/).
 
+![Events and details](gifs/events.gif)
+
 ## Features
 
 - Load a single `.evtx` file or select files recursively from a folder.
@@ -103,10 +105,6 @@ The Search bar stays visible while the query is not empty.
 | Esc | Cancel |
 
 ## Demo
-
-### Events and details
-
-![Events and details](gifs/events.gif)
 
 ### Search
 
