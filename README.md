@@ -1,6 +1,16 @@
 # rataviewer
 
-TUI viewer for Windows Event Log (`.evtx`) files, written in Rust with ratatui.
+A terminal UI for browsing Windows Event Log (`.evtx`) files, written in Rust with [ratatui](https://ratatui.rs/).
+
+## Features
+
+- Load a single `.evtx` file or select files recursively from a folder.
+- Browse events by timestamp, Event ID, and provider.
+- Inspect event headers and ordered `EventData` fields in a scrollable details pane.
+- Filter events with field filters and full-text search.
+- Display `Hashes` values one algorithm per line.
+- Copy the selected event to the clipboard.
+- Track loading progress by file chunk.
 
 ## Usage
 
@@ -9,9 +19,34 @@ cargo run --release -- path/to/file.evtx
 cargo run --release -- path/to/folder
 ```
 
-Passing a folder lets you select which `.evtx` files to load, including files in subfolders.
+When given a folder, rataviewer scans it recursively for `.evtx` files and opens a file selector. Selected files are loaded into a single event list.
 
-Requires a Rust toolchain with 2024 edition support.
+Requires Rust 1.85 or newer (2024 edition).
+
+## Search
+
+Focus the Search bar from the Actions bar, then type a query. Filters use `-Field "value"` and can be combined with AND.
+
+| Filter | Matches |
+| --- | --- |
+| `-EventID "4624"` | Event ID (exact number) |
+| `-Time "20:33:00"` | Displayed event time |
+| `-Provider "Sysmon"` | Provider name |
+| `-Computer "HOST"` | Computer name |
+| `-Channel "Security"` | Channel name |
+| `-Guid "{...}"` | Provider GUID |
+| `-Field "value"` | EventData field by name, for example `-Image "cmd.exe"` |
+| `-Contains "text"` | All header and EventData values |
+
+Text filters are case-insensitive substring matches. `-EventID` is exact when the value is numeric. Quotes are optional for values without spaces.
+
+Examples:
+
+```text
+-EventID "1" -Contains "powershell"
+-Image "cmd.exe" -Time "20:33:00"
+-Computer "MSEDGEWIN10" -Channel "Sysmon"
+```
 
 ## Keys
 
@@ -23,8 +58,8 @@ Requires a Rust toolchain with 2024 edition support.
 | Down / j | Next event |
 | PageUp | Scroll details up |
 | PageDown | Scroll details down |
-| Enter | Open actions |
-| Esc | Close search or actions, otherwise quit |
+| Enter | Open Actions |
+| Esc | Close search or Actions, otherwise quit |
 
 ### Actions
 
@@ -32,23 +67,29 @@ Requires a Rust toolchain with 2024 edition support.
 | --- | --- |
 | Left / h | Previous action |
 | Right / l | Next action |
-| Enter | Run action |
-| Esc | Close actions |
+| Enter | Run selected action |
+| Esc | Close Actions |
 
-Actions: Search, Copy, Help, Close, Exit.
+Available actions:
 
-Help closes on any key.
+- **Search** focuses the top Search bar.
+- **Copy** copies the selected event to the clipboard.
+- **Help** shows the controls in the Actions bar; any key closes it.
+- **Close** closes the Actions bar.
+- **Exit** quits the application.
 
 ### Search
 
 | Key | Action |
 | --- | --- |
-| Enter / Esc | Leave search |
+| Characters | Insert at cursor |
 | Left / Right | Move cursor |
 | Home / End | Start / end of input |
-| Backspace / Delete | Delete before / after cursor |
+| Backspace | Delete character before cursor |
+| Delete | Delete character after cursor |
+| Enter / Esc | Leave search |
 
-Filters use `-Field "value"`, for example `-EventID "1" -Contains "powershell"`.
+The Search bar stays visible while the query is not empty.
 
 ### File selection
 
@@ -61,7 +102,7 @@ Filters use `-Field "value"`, for example `-EventID "1" -Contains "powershell"`.
 | Enter | Load selected files |
 | Esc | Cancel |
 
-## Gifs
+## Demo
 
 ### Events and details
 
