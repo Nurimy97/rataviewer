@@ -50,6 +50,8 @@ Examples:
 -Computer "MSEDGEWIN10" -Channel "Sysmon"
 ```
 
+![Search](gifs/search.gif)
+
 ## Keys
 
 ### Main view
@@ -80,6 +82,8 @@ Available actions:
 - **Close** closes the Actions bar.
 - **Exit** quits the application.
 
+![Actions](gifs/actions.gif)
+
 ### Search
 
 | Key | Action |
@@ -103,17 +107,5 @@ The Search bar stays visible while the query is not empty.
 | A | Toggle all files |
 | Enter | Load selected files |
 | Esc | Cancel |
-
-## Demo
-
-### Search
-
-![Search](gifs/search.gif)
-
-### Actions
-
-![Actions](gifs/actions.gif)
-
-### Folder selection
 
 ![Folder selection](gifs/folder.gif)
