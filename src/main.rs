@@ -31,13 +31,21 @@ impl LogEvent {
             .strip_prefix("Microsoft-Windows-")
             .unwrap_or(&self.provider)
             .to_string();
-        vec![
+        let mut spans = vec![
             Span::styled(stamp, Style::new().fg(Color::Gray)),
             Span::raw(" "),
             Span::styled(format!("{:>5}", self.id), Style::new().fg(Color::Yellow)),
             Span::raw(" "),
             Span::styled(provider, Style::new().fg(Color::Green)),
-        ]
+        ];
+        if let Some(description) = event_description(self) {
+            spans.push(Span::raw("  "));
+            spans.push(Span::styled(
+                description,
+                Style::new().fg(Color::Gray),
+            ));
+        }
+        spans
     }
 
     fn detail_lines(&self) -> Vec<Line<'static>> {
@@ -61,15 +69,23 @@ impl LogEvent {
                 Span::styled(provider.to_string(), Style::new().green()),
                 Span::raw(")"),
             ]),
-            Line::from(vec![
-                Span::styled("Computer ", key_style),
-                Span::raw(self.computer.clone()),
-            ]),
-            Line::from(vec![
-                Span::styled("Channel  ", key_style),
-                Span::raw(self.channel.clone()),
-            ]),
         ];
+
+        if let Some(description) = event_description(self) {
+            lines.push(Line::from(vec![
+                Span::styled("Summary  ", key_style),
+                Span::raw(description),
+            ]));
+        }
+
+        lines.push(Line::from(vec![
+            Span::styled("Computer ", key_style),
+            Span::raw(self.computer.clone()),
+        ]));
+        lines.push(Line::from(vec![
+            Span::styled("Channel  ", key_style),
+            Span::raw(self.channel.clone()),
+        ]));
 
         if let Some(guid) = &self.provider_guid {
             lines.push(Line::from(vec![
@@ -130,8 +146,11 @@ impl LogEvent {
         let mut lines = vec![
             format!("Time: {date} {clock}"),
             format!("EventID: {}", self.id),
-            format!("Provider: {}", self.provider),
         ];
+        if let Some(description) = event_description(self) {
+            lines.push(format!("Summary: {description}"));
+        }
+        lines.push(format!("Provider: {}", self.provider));
         if let Some(guid) = &self.provider_guid {
             lines.push(format!("Provider GUID: {guid}"));
         }
@@ -141,6 +160,122 @@ impl LogEvent {
             lines.push(format!("{name}: {value}"));
         }
         lines.join("\n")
+    }
+}
+
+fn event_description(event: &LogEvent) -> Option<&'static str> {
+    let provider = event
+        .provider
+        .strip_prefix("Microsoft-Windows-")
+        .unwrap_or(&event.provider);
+
+    match provider {
+        "Sysmon" => match event.id {
+            1 => Some("Process Create"),
+            2 => Some("File creation time changed"),
+            3 => Some("Network connection detected"),
+            4 => Some("Sysmon service state changed"),
+            5 => Some("Process terminated"),
+            6 => Some("Driver loaded"),
+            7 => Some("Image loaded"),
+            8 => Some("CreateRemoteThread detected"),
+            9 => Some("RawAccessRead detected"),
+            10 => Some("ProcessAccess"),
+            11 => Some("FileCreate"),
+            12 => Some("RegistryEvent (Object create and delete)"),
+            13 => Some("RegistryEvent (Value Set)"),
+            14 => Some("RegistryEvent (Key and Value Rename)"),
+            15 => Some("FileCreateStreamHash"),
+            16 => Some("ServiceConfigurationChange"),
+            17 => Some("PipeEvent (Pipe Created)"),
+            18 => Some("PipeEvent (Pipe Connected)"),
+            19 => Some("WmiEvent (WmiEventFilter activity detected)"),
+            20 => Some("WmiEvent (WmiEventConsumer activity detected)"),
+            21 => Some("WmiEvent (WmiEventConsumerToFilter activity detected)"),
+            22 => Some("DNSEvent (DNS query)"),
+            23 => Some("FileDelete (File Delete archived)"),
+            24 => Some("ClipboardChange"),
+            25 => Some("ProcessTampering"),
+            26 => Some("FileDeleteDetected"),
+            27 => Some("FileBlockExecutable"),
+            28 => Some("FileBlockShredding"),
+            29 => Some("FileExecutableDetected"),
+            255 => Some("Sysmon error"),
+            _ => None,
+        },
+        "Security-Auditing" | "Security" => match event.id {
+            1102 => Some("The audit log was cleared"),
+            4624 => Some("An account was successfully logged on"),
+            4625 => Some("An account failed to log on"),
+            4634 => Some("An account was logged off"),
+            4647 => Some("User initiated logoff"),
+            4648 => Some("A logon was attempted using explicit credentials"),
+            4656 => Some("A handle to an object was requested"),
+            4657 => Some("A registry value was modified"),
+            4658 => Some("The handle to an object was closed"),
+            4660 => Some("An object was deleted"),
+            4661 => Some("A handle to an object was requested"),
+            4662 => Some("An operation was performed on an object"),
+            4663 => Some("An attempt was made to access an object"),
+            4672 => Some("Special privileges assigned to new logon"),
+            4673 => Some("A privileged service was called"),
+            4674 => Some("An operation was attempted on a privileged object"),
+            4688 => Some("A new process has been created"),
+            4689 => Some("A process has exited"),
+            4697 => Some("A service was installed in the system"),
+            4698 => Some("A scheduled task was created"),
+            4699 => Some("A scheduled task was deleted"),
+            4700 => Some("A scheduled task was enabled"),
+            4701 => Some("A scheduled task was disabled"),
+            4702 => Some("A scheduled task was updated"),
+            4719 => Some("System audit policy was changed"),
+            4720 => Some("A user account was created"),
+            4722 => Some("A user account was enabled"),
+            4723 => Some("An attempt was made to change an account's password"),
+            4724 => Some("An attempt was made to reset an account's password"),
+            4725 => Some("A user account was disabled"),
+            4726 => Some("A user account was deleted"),
+            4728 => Some("A member was added to a security-enabled global group"),
+            4732 => Some("A member was added to a security-enabled local group"),
+            4738 => Some("A user account was changed"),
+            4740 => Some("A user account was locked out"),
+            4756 => Some("A member was added to a security-enabled universal group"),
+            4767 => Some("A user account was unlocked"),
+            4768 => Some("A Kerberos authentication ticket (TGT) was requested"),
+            4769 => Some("A Kerberos service ticket was requested"),
+            4771 => Some("Kerberos pre-authentication failed"),
+            4776 => Some("The computer attempted to validate the credentials for an account"),
+            4778 => Some("A session was reconnected to a Window Station"),
+            4779 => Some("A session was disconnected from a Window Station"),
+            4798 => Some("A user's local group membership was enumerated"),
+            4799 => Some("A security-enabled local group membership was enumerated"),
+            5140 => Some("A network share object was accessed"),
+            5142 => Some("A network share object was added"),
+            5143 => Some("A network share object was modified"),
+            5144 => Some("A network share object was deleted"),
+            5145 => Some("A network share object was checked for requested access"),
+            5156 => Some("The Windows Filtering Platform has permitted a connection"),
+            5157 => Some("The Windows Filtering Platform has blocked a connection"),
+            5379 => Some("Credential Manager credentials were read"),
+            _ => None,
+        },
+        "Service Control Manager" => match event.id {
+            7036 => Some("The specified service entered the running or stopped state"),
+            7040 => Some("The start type of the specified service was changed"),
+            7045 => Some("A service was installed in the system"),
+            _ => None,
+        },
+        "PowerShell" => match event.id {
+            4103 => Some("Module logging"),
+            4104 => Some("Script block logging"),
+            _ => None,
+        },
+        "Windows Defender" => match event.id {
+            1116 => Some("Malware or unwanted software was detected"),
+            1117 => Some("Malware or unwanted software was remediated"),
+            _ => None,
+        },
+        _ => None,
     }
 }
 
@@ -485,6 +620,24 @@ fn select_files(
                 .scroll((offset as u16, 0));
 
             frame.render_widget(list, rows[1]);
+
+            if files.len() > visible {
+                let mut scrollbar_state =
+                    ScrollbarState::new(files.len().saturating_sub(visible) + 1)
+                        .position(offset)
+                        .viewport_content_length(visible);
+
+                let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
+                    .begin_style(Style::new().cyan())
+                    .end_style(Style::new().cyan())
+                    .thumb_style(Style::new().bold().cyan());
+
+                let scrollbar_area = rows[1].inner(Margin {
+                    vertical: 1,
+                    horizontal: 0,
+                });
+                frame.render_stateful_widget(scrollbar, scrollbar_area, &mut scrollbar_state);
+            }
         })?;
 
         if let Event::Key(key) = event::read()? {
@@ -591,39 +744,49 @@ fn event_time_text(event: &LogEvent) -> String {
 }
 
 fn event_matches(event: &LogEvent, field: &str, value: &str) -> bool {
+    let (negate, field) = match field.strip_prefix('!') {
+        Some(field) => (true, field),
+        None => (false, field),
+    };
     let field = field.to_lowercase();
     let needle = value.to_lowercase();
 
-    if field == "contains" {
-        return event_contains(event, &needle);
-    }
-
-    match field.as_str() {
-        "time" => event_time_text(event).to_lowercase().contains(&needle),
-        "eventid" => match value.parse::<u32>() {
-            Ok(id) => event.id == id,
-            Err(_) => event.id.to_string().contains(&needle),
-        },
-        "provider" => {
-            event.provider.to_lowercase().contains(&needle)
-                || event
-                    .provider
-                    .strip_prefix("Microsoft-Windows-")
-                    .unwrap_or(&event.provider)
-                    .to_lowercase()
-                    .contains(&needle)
+    let matched = if field == "contains" {
+        event_contains(event, &needle)
+    } else {
+        match field.as_str() {
+            "time" => event_time_text(event).to_lowercase().contains(&needle),
+            "eventid" => match value.parse::<u32>() {
+                Ok(id) => event.id == id,
+                Err(_) => event.id.to_string().contains(&needle),
+            },
+            "provider" => {
+                event.provider.to_lowercase().contains(&needle)
+                    || event
+                        .provider
+                        .strip_prefix("Microsoft-Windows-")
+                        .unwrap_or(&event.provider)
+                        .to_lowercase()
+                        .contains(&needle)
+            }
+            "computer" => event.computer.to_lowercase().contains(&needle),
+            "channel" => event.channel.to_lowercase().contains(&needle),
+            "guid" => event
+                .provider_guid
+                .as_deref()
+                .map(|guid| guid.to_lowercase().contains(&needle))
+                .unwrap_or(false),
+            _ => event.fields.iter().any(|(name, field_value)| {
+                name.eq_ignore_ascii_case(field.as_str())
+                    && field_value.to_lowercase().contains(&needle)
+            }),
         }
-        "computer" => event.computer.to_lowercase().contains(&needle),
-        "channel" => event.channel.to_lowercase().contains(&needle),
-        "guid" => event
-            .provider_guid
-            .as_deref()
-            .map(|guid| guid.to_lowercase().contains(&needle))
-            .unwrap_or(false),
-        _ => event.fields.iter().any(|(name, field_value)| {
-            name.eq_ignore_ascii_case(field.as_str())
-                && field_value.to_lowercase().contains(&needle)
-        }),
+    };
+
+    if negate {
+        !matched
+    } else {
+        matched
     }
 }
 
@@ -716,6 +879,7 @@ fn run(terminal: &mut DefaultTerminal, events: Vec<LogEvent>) -> io::Result<()> 
     let mut search_cursor = 0usize;
     let mut search_focused = false;
     let mut selected_event = 0usize;
+    let mut event_scroll = 0usize;
     let mut detail_scroll = 0u16;
     let mut detail_page = 1u16;
 
@@ -738,8 +902,8 @@ fn run(terminal: &mut DefaultTerminal, events: Vec<LogEvent>) -> io::Result<()> 
             .split(frame.area());
 
             let panes = Layout::horizontal([
-                Constraint::Percentage(40),
-                Constraint::Percentage(60),
+                Constraint::Percentage(50),
+                Constraint::Percentage(50),
             ])
             .split(rows[1]);
 
@@ -827,9 +991,22 @@ fn run(terminal: &mut DefaultTerminal, events: Vec<LogEvent>) -> io::Result<()> 
                 }
             }
 
+            let event_height = panes[0].height.saturating_sub(2).max(1) as usize;
+            if selected_event < event_scroll {
+                event_scroll = selected_event;
+            }
+            if selected_event >= event_scroll + event_height {
+                event_scroll = selected_event + 1 - event_height;
+            }
+            if event_scroll + event_height > visible.len() {
+                event_scroll = visible.len().saturating_sub(event_height);
+            }
+
             let event_lines: Vec<Line> = visible
                 .iter()
                 .enumerate()
+                .skip(event_scroll)
+                .take(event_height)
                 .map(|(i, &event_index)| {
                     let event = &events[event_index];
                     let selected = i == selected_event;
@@ -865,6 +1042,24 @@ fn run(terminal: &mut DefaultTerminal, events: Vec<LogEvent>) -> io::Result<()> 
                 ),
                 panes[0],
             );
+
+            if visible.len() > event_height {
+                let mut scrollbar_state =
+                    ScrollbarState::new(visible.len().saturating_sub(event_height) + 1)
+                        .position(event_scroll)
+                        .viewport_content_length(event_height);
+
+                let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
+                    .begin_style(Style::new().cyan())
+                    .end_style(Style::new().cyan())
+                    .thumb_style(Style::new().bold().cyan());
+
+                let scrollbar_area = panes[0].inner(Margin {
+                    vertical: 1,
+                    horizontal: 0,
+                });
+                frame.render_stateful_widget(scrollbar, scrollbar_area, &mut scrollbar_state);
+            }
 
             let detail_lines = visible
                 .get(selected_event)

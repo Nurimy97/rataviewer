@@ -3,6 +3,7 @@ name = "rataviewer"
 version = "0.1.0"
 edition = "2024"
 description = "Terminal UI for browsing Windows Event Log (.evtx) files"
+license = "MIT"
 repository = "https://github.com/Nurimy97/rataviewer"
 readme = "README.md"
 keywords = ["evtx", "windows", "event-log", "tui", "ratatui"]

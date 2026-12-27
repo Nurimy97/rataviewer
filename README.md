@@ -19,7 +19,7 @@ Browse events with Up/Down or k/j, inspect their fields in Details, and scroll l
 
 ![Search](gifs/search.gif)
 
-Open Actions with Enter, choose Search, and filter with `-Field "value"` filters such as `-EventID "1" -Contains "powershell"`.
+Open Actions with Enter, choose Search, and filter with `-Field "value"` filters such as `-EventID "1" -Contains "powershell"`. Prefix a filter with `!` to exclude matches, for example `-!Provider "Sysmon"` or `-!Contains "keyword"`.
 
 ![Actions](gifs/actions.gif)
 
@@ -28,3 +28,7 @@ Use Actions to focus Search, copy the selected event to the clipboard, view Help
 ![Folder selection](gifs/folder.gif)
 
 Pass a folder to scan it recursively and select which `.evtx` files to load.
+
+## License
+
+[MIT](LICENSE)
