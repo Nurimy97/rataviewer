@@ -13,7 +13,7 @@ use ratatui::{
 };
 use serde_json::Value;
 
-type EventDescriptions = HashMap<String, HashMap<u32, String>>;
+type EventDescriptions = HashMap<String, HashMap<u32, (String, String)>>;
 
 struct LogEvent {
     time: String,
@@ -24,29 +24,40 @@ struct LogEvent {
     channel: String,
     fields: Vec<(String, String)>,
     description: Option<String>,
+    short_description: Option<String>,
 }
 
 impl LogEvent {
-    fn summary_spans(&self) -> Vec<Span<'static>> {
+    fn summary_spans(&self, available: usize) -> Vec<Span<'static>> {
         let stamp = self.time.get(0..19).unwrap_or(&self.time).replace('T', " ");
-        let provider = self
-            .provider
-            .strip_prefix("Microsoft-Windows-")
-            .unwrap_or(&self.provider)
-            .to_string();
+        let provider = short_provider(&self.provider);
         let mut spans = vec![
-            Span::styled(stamp, Style::new().fg(Color::Gray)),
+            Span::styled(stamp.clone(), Style::new().fg(Color::Gray)),
             Span::raw(" "),
             Span::styled(format!("{:>5}", self.id), Style::new().fg(Color::Yellow)),
             Span::raw(" "),
-            Span::styled(provider, Style::new().fg(Color::Green)),
+            Span::styled(provider.clone(), Style::new().fg(Color::Green)),
         ];
-        if let Some(description) = &self.description {
-            spans.push(Span::raw("  "));
-            spans.push(Span::styled(
-                description.clone(),
-                Style::new().fg(Color::Gray),
-            ));
+        if let Some(short) = &self.short_description {
+            let used = stamp.chars().count()
+                + 1
+                + 5
+                + 1
+                + provider.chars().count()
+                + 1;
+            let room = available.saturating_sub(used);
+            if room >= 5 {
+                let label = if short.chars().count() <= room {
+                    short.clone()
+                } else {
+                    let mut cut: String = short.chars().take(room - 3).collect();
+                    let trimmed = cut.trim_end().len();
+                    cut.truncate(trimmed);
+                    format!("{cut}...")
+                };
+                spans.push(Span::raw(" "));
+                spans.push(Span::styled(label, Style::new().fg(Color::Gray)));
+            }
         }
         spans
     }
@@ -166,6 +177,32 @@ impl LogEvent {
     }
 }
 
+fn short_provider(provider: &str) -> String {
+    let name = provider
+        .strip_prefix("Microsoft-Windows-")
+        .unwrap_or(provider);
+    let alias = match name {
+        "Service Control Manager" => "Service Control",
+        "Windows Defender" => "Defender",
+        "Windows Error Reporting" => "Error Reporting",
+        "Windows Firewall With Advanced Security" => "Windows Firewall",
+        _ => "",
+    };
+    let base = if alias.is_empty() {
+        name.split('-').next().unwrap_or(name)
+    } else {
+        alias
+    };
+    if base.chars().count() > 18 {
+        let mut cut: String = base.chars().take(15).collect();
+        let trimmed = cut.trim_end().len();
+        cut.truncate(trimmed);
+        format!("{cut}...")
+    } else {
+        base.to_string()
+    }
+}
+
 fn provider_key(provider: &str) -> String {
     provider
         .strip_prefix("Microsoft-Windows-")
@@ -174,7 +211,7 @@ fn provider_key(provider: &str) -> String {
 }
 
 fn load_descriptions() -> EventDescriptions {
-    let raw: HashMap<String, HashMap<String, String>> =
+    let raw: HashMap<String, HashMap<String, (String, String)>> =
         serde_json::from_str(include_str!("../data/events.json")).unwrap_or_default();
     let mut descriptions: EventDescriptions = HashMap::new();
     for (provider, events) in raw {
@@ -367,10 +404,13 @@ fn event_from_json(data: &Value, descriptions: &EventDescriptions) -> Option<Log
     let provider = scalar_text(&provider_attrs["Name"]);
     let provider_guid = provider_attrs["Guid"].as_str().map(str::to_string);
     let id = scalar_text(&system["EventID"]).parse().unwrap_or(0);
-    let description = descriptions
+    let (short_description, description) = match descriptions
         .get(&provider_key(&provider))
         .and_then(|events| events.get(&id))
-        .cloned();
+    {
+        Some((short, full)) => (Some(short.clone()), Some(full.clone())),
+        None => (None, None),
+    };
 
     let mut fields = Vec::new();
     if let Some(Value::Object(map)) = event.get("EventData") {
@@ -391,6 +431,7 @@ fn event_from_json(data: &Value, descriptions: &EventDescriptions) -> Option<Log
         channel: scalar_text(&system["Channel"]),
         fields,
         description,
+        short_description,
     })
 }
 
@@ -922,7 +963,9 @@ fn run(terminal: &mut DefaultTerminal, events: Vec<LogEvent>) -> io::Result<()> 
                             Style::new()
                         },
                     )];
-                    spans.extend(event.summary_spans());
+                    let scrollbar = u16::from(visible.len() > event_height);
+                    let width = panes[0].width.saturating_sub(4 + scrollbar) as usize;
+                    spans.extend(event.summary_spans(width));
                     let line = Line::from(spans);
                     if selected {
                         line.style(Style::new().bold().bg(Color::DarkGray))
@@ -1104,11 +1147,11 @@ fn run(terminal: &mut DefaultTerminal, events: Vec<LogEvent>) -> io::Result<()> 
                     copy_status = None;
                 }
                 KeyCode::Left | KeyCode::Char('h') if show_actions => {
-                    action_index = action_index.saturating_sub(1);
+                    action_index = (action_index + 4) % 5;
                     copy_status = None;
                 }
                 KeyCode::Right | KeyCode::Char('l') if show_actions => {
-                    action_index = (action_index + 1).min(4);
+                    action_index = (action_index + 1) % 5;
                     copy_status = None;
                 }
                 KeyCode::Up | KeyCode::Char('k') => {
