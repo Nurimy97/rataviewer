@@ -1,17 +1,19 @@
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crossterm::event::{self, Event, KeyCode};
-use evtx::{EVTX_CHUNK_SIZE, EVTX_FILE_HEADER_SIZE, EvtxParser, ParserSettings};
+use evtx::{EVTX_CHUNK_SIZE, EVTX_FILE_HEADER_SIZE, EvtxParser};
 use ratatui::{
+    crossterm::event::{self, Event, KeyCode},
     prelude::*,
     widgets::{Block, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState, Tabs, Wrap},
     DefaultTerminal,
 };
 use serde_json::Value;
+
+type EventDescriptions = HashMap<String, HashMap<u32, String>>;
 
 struct LogEvent {
     time: String,
@@ -21,6 +23,7 @@ struct LogEvent {
     computer: String,
     channel: String,
     fields: Vec<(String, String)>,
+    description: Option<String>,
 }
 
 impl LogEvent {
@@ -38,10 +41,10 @@ impl LogEvent {
             Span::raw(" "),
             Span::styled(provider, Style::new().fg(Color::Green)),
         ];
-        if let Some(description) = event_description(self) {
+        if let Some(description) = &self.description {
             spans.push(Span::raw("  "));
             spans.push(Span::styled(
-                description,
+                description.clone(),
                 Style::new().fg(Color::Gray),
             ));
         }
@@ -71,10 +74,10 @@ impl LogEvent {
             ]),
         ];
 
-        if let Some(description) = event_description(self) {
+        if let Some(description) = &self.description {
             lines.push(Line::from(vec![
                 Span::styled("Summary  ", key_style),
-                Span::raw(description),
+                Span::raw(description.clone()),
             ]));
         }
 
@@ -147,7 +150,7 @@ impl LogEvent {
             format!("Time: {date} {clock}"),
             format!("EventID: {}", self.id),
         ];
-        if let Some(description) = event_description(self) {
+        if let Some(description) = &self.description {
             lines.push(format!("Summary: {description}"));
         }
         lines.push(format!("Provider: {}", self.provider));
@@ -163,120 +166,26 @@ impl LogEvent {
     }
 }
 
-fn event_description(event: &LogEvent) -> Option<&'static str> {
-    let provider = event
-        .provider
+fn provider_key(provider: &str) -> String {
+    provider
         .strip_prefix("Microsoft-Windows-")
-        .unwrap_or(&event.provider);
+        .unwrap_or(provider)
+        .to_lowercase()
+}
 
-    match provider {
-        "Sysmon" => match event.id {
-            1 => Some("Process Create"),
-            2 => Some("File creation time changed"),
-            3 => Some("Network connection detected"),
-            4 => Some("Sysmon service state changed"),
-            5 => Some("Process terminated"),
-            6 => Some("Driver loaded"),
-            7 => Some("Image loaded"),
-            8 => Some("CreateRemoteThread detected"),
-            9 => Some("RawAccessRead detected"),
-            10 => Some("ProcessAccess"),
-            11 => Some("FileCreate"),
-            12 => Some("RegistryEvent (Object create and delete)"),
-            13 => Some("RegistryEvent (Value Set)"),
-            14 => Some("RegistryEvent (Key and Value Rename)"),
-            15 => Some("FileCreateStreamHash"),
-            16 => Some("ServiceConfigurationChange"),
-            17 => Some("PipeEvent (Pipe Created)"),
-            18 => Some("PipeEvent (Pipe Connected)"),
-            19 => Some("WmiEvent (WmiEventFilter activity detected)"),
-            20 => Some("WmiEvent (WmiEventConsumer activity detected)"),
-            21 => Some("WmiEvent (WmiEventConsumerToFilter activity detected)"),
-            22 => Some("DNSEvent (DNS query)"),
-            23 => Some("FileDelete (File Delete archived)"),
-            24 => Some("ClipboardChange"),
-            25 => Some("ProcessTampering"),
-            26 => Some("FileDeleteDetected"),
-            27 => Some("FileBlockExecutable"),
-            28 => Some("FileBlockShredding"),
-            29 => Some("FileExecutableDetected"),
-            255 => Some("Sysmon error"),
-            _ => None,
-        },
-        "Security-Auditing" | "Security" => match event.id {
-            1102 => Some("The audit log was cleared"),
-            4624 => Some("An account was successfully logged on"),
-            4625 => Some("An account failed to log on"),
-            4634 => Some("An account was logged off"),
-            4647 => Some("User initiated logoff"),
-            4648 => Some("A logon was attempted using explicit credentials"),
-            4656 => Some("A handle to an object was requested"),
-            4657 => Some("A registry value was modified"),
-            4658 => Some("The handle to an object was closed"),
-            4660 => Some("An object was deleted"),
-            4661 => Some("A handle to an object was requested"),
-            4662 => Some("An operation was performed on an object"),
-            4663 => Some("An attempt was made to access an object"),
-            4672 => Some("Special privileges assigned to new logon"),
-            4673 => Some("A privileged service was called"),
-            4674 => Some("An operation was attempted on a privileged object"),
-            4688 => Some("A new process has been created"),
-            4689 => Some("A process has exited"),
-            4697 => Some("A service was installed in the system"),
-            4698 => Some("A scheduled task was created"),
-            4699 => Some("A scheduled task was deleted"),
-            4700 => Some("A scheduled task was enabled"),
-            4701 => Some("A scheduled task was disabled"),
-            4702 => Some("A scheduled task was updated"),
-            4719 => Some("System audit policy was changed"),
-            4720 => Some("A user account was created"),
-            4722 => Some("A user account was enabled"),
-            4723 => Some("An attempt was made to change an account's password"),
-            4724 => Some("An attempt was made to reset an account's password"),
-            4725 => Some("A user account was disabled"),
-            4726 => Some("A user account was deleted"),
-            4728 => Some("A member was added to a security-enabled global group"),
-            4732 => Some("A member was added to a security-enabled local group"),
-            4738 => Some("A user account was changed"),
-            4740 => Some("A user account was locked out"),
-            4756 => Some("A member was added to a security-enabled universal group"),
-            4767 => Some("A user account was unlocked"),
-            4768 => Some("A Kerberos authentication ticket (TGT) was requested"),
-            4769 => Some("A Kerberos service ticket was requested"),
-            4771 => Some("Kerberos pre-authentication failed"),
-            4776 => Some("The computer attempted to validate the credentials for an account"),
-            4778 => Some("A session was reconnected to a Window Station"),
-            4779 => Some("A session was disconnected from a Window Station"),
-            4798 => Some("A user's local group membership was enumerated"),
-            4799 => Some("A security-enabled local group membership was enumerated"),
-            5140 => Some("A network share object was accessed"),
-            5142 => Some("A network share object was added"),
-            5143 => Some("A network share object was modified"),
-            5144 => Some("A network share object was deleted"),
-            5145 => Some("A network share object was checked for requested access"),
-            5156 => Some("The Windows Filtering Platform has permitted a connection"),
-            5157 => Some("The Windows Filtering Platform has blocked a connection"),
-            5379 => Some("Credential Manager credentials were read"),
-            _ => None,
-        },
-        "Service Control Manager" => match event.id {
-            7036 => Some("The specified service entered the running or stopped state"),
-            7040 => Some("The start type of the specified service was changed"),
-            7045 => Some("A service was installed in the system"),
-            _ => None,
-        },
-        "PowerShell" => match event.id {
-            4103 => Some("Module logging"),
-            4104 => Some("Script block logging"),
-            _ => None,
-        },
-        "Windows Defender" => match event.id {
-            1116 => Some("Malware or unwanted software was detected"),
-            1117 => Some("Malware or unwanted software was remediated"),
-            _ => None,
-        },
-        _ => None,
+fn load_descriptions() -> EventDescriptions {
+    let raw: HashMap<String, HashMap<String, String>> =
+        serde_json::from_str(include_str!("../data/events.json")).unwrap_or_default();
+    let mut descriptions: EventDescriptions = HashMap::new();
+    for (provider, events) in raw {
+        let entry = descriptions.entry(provider_key(&provider)).or_default();
+        for (id, description) in events {
+            if let Ok(id) = id.parse() {
+                entry.insert(id, description);
+            }
+        }
     }
+    descriptions
 }
 
 fn json_string(v: &Value) -> String {
@@ -388,7 +297,6 @@ fn load_events(
     paths: &[PathBuf],
 ) -> io::Result<Vec<LogEvent>> {
     let started = Instant::now();
-    let settings = Arc::new(ParserSettings::default());
     let total_chunks: u64 = paths.iter().map(|path| chunk_count(path)).sum();
     let mut done_chunks = 0u64;
     let mut events = Vec::new();
@@ -400,80 +308,30 @@ fn load_events(
         0,
         paths.first().map(PathBuf::as_path),
     )?;
+    let descriptions = load_descriptions();
 
     for path in paths {
         let mut parser = EvtxParser::from_path(path).map_err(|e| {
             io::Error::other(format!("cannot open {}: {e}", path.display()))
         })?;
 
-        for chunk in parser.chunks() {
-            let mut chunk_data = match chunk {
-                Ok(chunk) => chunk,
-                Err(e) => {
-                    eprintln!("skipping bad chunk: {e}");
-                    done_chunks += 1;
-                    draw_loading(terminal, done_chunks, total_chunks, events.len(), Some(path))?;
-                    continue;
+        for chunk in parser.chunks_json_bytes(false) {
+            for item in &chunk.items {
+                if let evtx::RenderedChunkItem::Failed(e) = item {
+                    eprintln!("skipping bad record: {e}");
                 }
-            };
-
-            let mut chunk = match chunk_data.parse(Arc::clone(&settings)) {
-                Ok(chunk) => chunk,
-                Err(e) => {
-                    eprintln!("skipping bad chunk: {e}");
-                    done_chunks += 1;
-                    draw_loading(terminal, done_chunks, total_chunks, events.len(), Some(path))?;
-                    continue;
-                }
-            };
-
-            for record in chunk.iter() {
-                let record = match record {
-                    Ok(r) => r,
+            }
+            for (_, record) in chunk.records() {
+                let data: Value = match serde_json::from_slice(record) {
+                    Ok(data) => data,
                     Err(e) => {
                         eprintln!("skipping bad record: {e}");
                         continue;
                     }
                 };
-                let record = match record.into_json_value() {
-                    Ok(r) => r,
-                    Err(e) => {
-                        eprintln!("skipping bad record: {e}");
-                        continue;
-                    }
-                };
-
-                let event = &record.data["Event"];
-                let system = &event["System"];
-
-                let event_time = system["TimeCreated"]["#attributes"]["SystemTime"]
-                    .as_str()
-                    .map(str::to_string)
-                    .unwrap_or_else(|| record.timestamp.to_string());
-
-                let provider_attrs = &system["Provider"]["#attributes"];
-                let provider = scalar_text(&provider_attrs["Name"]);
-                let provider_guid = provider_attrs["Guid"].as_str().map(str::to_string);
-
-                let mut fields = Vec::new();
-                if let Some(Value::Object(map)) = event.get("EventData") {
-                    for (name, value) in map {
-                        let text = scalar_text(value);
-                        if text.trim() != "?" {
-                            fields.push((name.clone(), text));
-                        }
-                    }
+                if let Some(event) = event_from_json(&data, &descriptions) {
+                    events.push(event);
                 }
-
-                events.push(LogEvent {
-                    time: event_time,
-                    id: scalar_text(&system["EventID"]).parse().unwrap_or(0),
-                    provider,
-                    provider_guid,
-                    computer: scalar_text(&system["Computer"]),
-                    channel: scalar_text(&system["Channel"]),
-                    fields,
-                });
             }
 
             done_chunks += 1;
@@ -494,6 +352,46 @@ fn load_events(
     }
 
     Ok(events)
+}
+
+fn event_from_json(data: &Value, descriptions: &EventDescriptions) -> Option<LogEvent> {
+    let event = data.get("Event")?;
+    let system = event.get("System")?;
+
+    let event_time = system["TimeCreated"]["#attributes"]["SystemTime"]
+        .as_str()
+        .map(str::to_string)
+        .unwrap_or_default();
+
+    let provider_attrs = &system["Provider"]["#attributes"];
+    let provider = scalar_text(&provider_attrs["Name"]);
+    let provider_guid = provider_attrs["Guid"].as_str().map(str::to_string);
+    let id = scalar_text(&system["EventID"]).parse().unwrap_or(0);
+    let description = descriptions
+        .get(&provider_key(&provider))
+        .and_then(|events| events.get(&id))
+        .cloned();
+
+    let mut fields = Vec::new();
+    if let Some(Value::Object(map)) = event.get("EventData") {
+        for (name, value) in map {
+            let text = scalar_text(value);
+            if text.trim() != "?" {
+                fields.push((name.clone(), text));
+            }
+        }
+    }
+
+    Some(LogEvent {
+        time: event_time,
+        id,
+        provider,
+        provider_guid,
+        computer: scalar_text(&system["Computer"]),
+        channel: scalar_text(&system["Channel"]),
+        fields,
+        description,
+    })
 }
 
 fn collect_evtx_files(dir: &Path) -> io::Result<Vec<PathBuf>> {
@@ -811,6 +709,11 @@ fn event_contains(event: &LogEvent, needle: &str) -> bool {
     if event.channel.to_lowercase().contains(needle) {
         return true;
     }
+    if let Some(description) = &event.description {
+        if description.to_lowercase().contains(needle) {
+            return true;
+        }
+    }
     event
         .fields
         .iter()
@@ -902,8 +805,8 @@ fn run(terminal: &mut DefaultTerminal, events: Vec<LogEvent>) -> io::Result<()> 
             .split(frame.area());
 
             let panes = Layout::horizontal([
-                Constraint::Percentage(50),
-                Constraint::Percentage(50),
+                Constraint::Percentage(45),
+                Constraint::Percentage(55),
             ])
             .split(rows[1]);
 

@@ -31,4 +31,4 @@ Pass a folder to scan it recursively and select which `.evtx` files to load.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). Event description data attribution is in [data/NOTICE.md](data/NOTICE.md).
