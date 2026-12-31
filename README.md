@@ -1,5 +1,7 @@
 # rataviewer
 
+[![CI](https://github.com/Nurimy97/rataviewer/actions/workflows/ci.yml/badge.svg)](https://github.com/Nurimy97/rataviewer/actions/workflows/ci.yml)
+
 A terminal UI for browsing Windows Event Log (`.evtx`) files, written in Rust with [ratatui](https://ratatui.rs/).
 
 ## Usage
@@ -10,7 +12,7 @@ rataviewer path/to/file.evtx
 rataviewer path/to/folder
 ```
 
-Requires Rust 1.85 or newer (2024 edition).
+Requires Rust 1.89 or newer (2024 edition).
 
 ## Overview
 
@@ -29,6 +31,14 @@ Actions contains Search, Copy, Export, Export event, Pivot, Help, Close and Exit
 ![Folder selection](gifs/folder.gif)
 
 Pass a folder to scan it recursively and select which `.evtx` files to load. A damaged file or unreadable record is skipped and counted instead of aborting the whole load; the Events title shows the count and the skipped files are listed after exit.
+
+## Development
+
+```sh
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
 
 ## License
 
