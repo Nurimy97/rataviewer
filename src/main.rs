@@ -1729,6 +1729,7 @@ fn print_help() {
     println!("  Search  Free text, phrases, -Field, -Regex, -After/-Before and OR");
     println!("  Copy    Copy the selected event to the clipboard");
     println!("  Export  Write the filtered view to a .csv or .jsonl file");
+    println!("  Export event  Write only the highlighted event");
     println!("  Pivot   Filter by a field value from the selected event");
     println!("  Help    Show the in-app key bindings");
     println!("  Close   Close the actions menu");
@@ -1924,6 +1925,7 @@ fn run(
     let mut confirm_quit = false;
     let mut query_error: Option<String> = None;
     let mut export_focused = false;
+    let mut export_single = false;
     let mut export_path = String::from("rataviewer-export.csv");
     let mut export_cursor = export_path.len();
     let mut export_error: Option<String> = None;
@@ -1972,7 +1974,14 @@ fn run(
             };
 
             let tabs = Tabs::new(vec![
-                "Search", "Copy", "Export", "Pivot", "Help", "Close", "Exit",
+                "Search",
+                "Copy",
+                "Export",
+                "Export event",
+                "Pivot",
+                "Help",
+                "Close",
+                "Exit",
             ])
             .block(
                 Block::bordered()
@@ -2229,19 +2238,38 @@ fn run(
                     height,
                 };
                 frame.render_widget(Clear, popup);
+                let scope = if export_single {
+                    let selected = visible
+                        .get(selected_event)
+                        .and_then(|&event_index| events.get(event_index));
+                    match selected {
+                        Some(event) => format!("Scope: selected event (EventID {})", event.id),
+                        None => "Scope: selected event (none)".to_string(),
+                    }
+                } else {
+                    format!("Scope: filtered view ({} events)", visible.len())
+                };
                 let mut lines = vec![
+                    Line::from(scope),
                     Line::from(format!("Path: {export_path}")),
                     Line::from("Enter save   Esc cancel   (.csv or .jsonl)"),
-                    Line::from(
-                        "Exports the current filtered view; existing files are not overwritten.",
-                    ),
+                    Line::from(if export_single {
+                        "Exports only the highlighted event; existing files are not overwritten."
+                    } else {
+                        "Exports the current filtered view; existing files are not overwritten."
+                    }),
                 ];
                 if let Some(error) = &export_error {
                     lines.push(Line::from(Span::styled(error.clone(), Style::new().red())));
                 }
+                let title = if export_single {
+                    " Export selected event "
+                } else {
+                    " Export filtered events "
+                };
                 let prompt = Paragraph::new(lines).wrap(Wrap { trim: false }).block(
                     Block::bordered()
-                        .title(" Export filtered events ")
+                        .title(title)
                         .title_style(Style::new().bold().green())
                         .border_style(Style::new().green()),
                 );
@@ -2360,15 +2388,29 @@ fn run(
                         copy_status = None;
                     }
                     KeyCode::Enter => {
-                        match export_events(&events, &visible, Path::new(export_path.trim())) {
-                            Ok(count) => {
-                                export_focused = false;
-                                export_error = None;
-                                show_actions = true;
-                                copy_status = Some(format!("exported {count} events"));
-                            }
-                            Err(err) => {
-                                export_error = Some(err);
+                        let indices: Vec<usize> = if export_single {
+                            visible.get(selected_event).copied().into_iter().collect()
+                        } else {
+                            visible.clone()
+                        };
+                        if indices.is_empty() {
+                            export_error = Some(if export_single {
+                                "no event selected".to_string()
+                            } else {
+                                "no events match the current filter".to_string()
+                            });
+                        } else {
+                            match export_events(&events, &indices, Path::new(export_path.trim())) {
+                                Ok(count) => {
+                                    let noun = if count == 1 { "event" } else { "events" };
+                                    export_focused = false;
+                                    export_error = None;
+                                    show_actions = true;
+                                    copy_status = Some(format!("exported {count} {noun}"));
+                                }
+                                Err(err) => {
+                                    export_error = Some(err);
+                                }
                             }
                         }
                     }
@@ -2499,11 +2541,31 @@ fn run(
                         show_actions = false;
                         show_help = false;
                         export_focused = true;
-                        export_error = None;
+                        export_single = false;
+                        export_path = "rataviewer-export.csv".to_string();
                         export_cursor = export_path.len();
+                        export_error = None;
                         copy_status = None;
                     }
                     3 => {
+                        let selected_id = visible
+                            .get(selected_event)
+                            .and_then(|&event_index| events.get(event_index))
+                            .map(|event| event.id);
+                        if let Some(id) = selected_id {
+                            show_actions = false;
+                            show_help = false;
+                            export_focused = true;
+                            export_single = true;
+                            export_path = format!("rataviewer-event-{id}.csv");
+                            export_cursor = export_path.len();
+                            export_error = None;
+                            copy_status = None;
+                        } else {
+                            copy_status = Some("no event selected".to_string());
+                        }
+                    }
+                    4 => {
                         let selected = visible
                             .get(selected_event)
                             .and_then(|&event_index| events.get(event_index));
@@ -2523,10 +2585,10 @@ fn run(
                             copy_status = Some("no event selected".to_string());
                         }
                     }
-                    4 => {
+                    5 => {
                         show_help = !show_help;
                     }
-                    5 => {
+                    6 => {
                         show_actions = false;
                         show_help = false;
                         copy_status = None;
@@ -2540,11 +2602,11 @@ fn run(
                     copy_status = None;
                 }
                 KeyCode::Left | KeyCode::Char('h') if show_actions => {
-                    action_index = (action_index + 6) % 7;
+                    action_index = (action_index + 7) % 8;
                     copy_status = None;
                 }
                 KeyCode::Right | KeyCode::Char('l') if show_actions => {
-                    action_index = (action_index + 1) % 7;
+                    action_index = (action_index + 1) % 8;
                     copy_status = None;
                 }
                 KeyCode::Up | KeyCode::Char('k') => {
