@@ -16,7 +16,7 @@ Requires Rust 1.85 or newer (2024 edition).
 
 ![Events and details](gifs/events.gif)
 
-Events from all selected files are merged into one chronological timeline. Browse with Up/Down or k/j, move by page with PageUp/PageDown, or jump with Home/End. Details shows the full UTC timestamp, Level, EventRecordID, process/thread IDs, source file, description, EventData and UserData. Scroll longer entries with Ctrl+PageUp/Ctrl+PageDown. Esc asks before quitting.
+Events from all selected files are merged into one chronological timeline, with compact provider names and short descriptions in the list. Browse with Up/Down or k/j, move by page with PageUp/PageDown, or jump with Home/End. Details keeps the full UTC timestamp, Level, EventRecordID, process/thread IDs, source file, description, EventData and UserData. Scroll longer entries with Ctrl+PageUp/Ctrl+PageDown. Esc asks before quitting.
 
 ![Search](gifs/search.gif)
 
@@ -24,7 +24,7 @@ Open Actions with Enter and choose Search. Plain words search every visible fiel
 
 ![Actions](gifs/actions.gif)
 
-Use Actions to search, copy the selected event, export the filtered view or just the highlighted event to `.csv`, `.jsonl` or `.xml`, pivot on a field value from the selected event, view Help, close the menu, or exit. Existing export files are never overwritten.
+Actions contains Search, Copy, Export, Export event, Pivot, Help, Close and Exit. **Export** writes the current filtered view; **Export event** writes only the highlighted event. Both support `.csv`, `.jsonl` and `.xml`, and existing files are never overwritten. **Pivot** filters by a field value from the selected event, including its source PID, TID, provider and event fields. Help shows the in-app shortcuts.
 
 ![Folder selection](gifs/folder.gif)
 
