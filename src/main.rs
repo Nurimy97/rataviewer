@@ -1324,6 +1324,16 @@ fn event_matches_term(event: &LogEvent, term: &QueryTerm) -> bool {
 
 fn event_matches_field(event: &LogEvent, field: &str, value: &str) -> bool {
     let needle = value.to_lowercase();
+    if field != "contains"
+        && event
+            .fields
+            .iter()
+            .any(|(name, _)| name.eq_ignore_ascii_case(field))
+    {
+        return event.fields.iter().any(|(name, field_value)| {
+            name.eq_ignore_ascii_case(field) && field_value.to_lowercase().contains(&needle)
+        });
+    }
     match field {
         "contains" => event.search_text.contains(&needle),
         "time" => {
@@ -1369,7 +1379,7 @@ fn event_matches_field(event: &LogEvent, field: &str, value: &str) -> bool {
         }
         "computer" => event.computer.to_lowercase().contains(&needle),
         "channel" => event.channel.to_lowercase().contains(&needle),
-        "source" => event.source.to_lowercase().contains(&needle),
+        "source" | "sourcefile" => event.source.to_lowercase().contains(&needle),
         "guid" => event
             .provider_guid
             .as_deref()
@@ -1419,6 +1429,58 @@ fn filter_parsed(events: &[LogEvent], parsed: &[Vec<QueryTerm>]) -> Vec<usize> {
 fn filter_events(events: &[LogEvent], query: &str) -> Vec<usize> {
     let parsed = parse_query(query);
     filter_parsed(events, &parsed)
+}
+
+struct PivotChoice {
+    field: String,
+    label: String,
+    value: String,
+}
+
+fn pivot_choices_for_event(event: &LogEvent) -> Vec<PivotChoice> {
+    let mut choices = Vec::new();
+    let mut add = |field: &str, label: &str, value: &str| {
+        if !value.trim().is_empty() {
+            choices.push(PivotChoice {
+                field: field.to_string(),
+                label: label.to_string(),
+                value: value.to_string(),
+            });
+        }
+    };
+    add("EventID", "EventID", &event.id.to_string());
+    if let Some(pid) = &event.process_id {
+        add("PID", "PID (source)", pid);
+    }
+    if let Some(tid) = &event.thread_id {
+        add("TID", "TID (source)", tid);
+    }
+    if let Some(record_id) = &event.record_id {
+        add("RecordID", "Record ID", record_id);
+    }
+    if let Some(level) = event.level {
+        add("Level", "Level", &level.to_string());
+    }
+    add("Provider", "Provider", &event.provider);
+    add("Computer", "Computer", &event.computer);
+    add("Channel", "Channel", &event.channel);
+    add("SourceFile", "Source file", &event.source);
+
+    for (name, value) in &event.fields {
+        if !name.is_empty()
+            && !name.starts_with('-')
+            && !name.starts_with('!')
+            && !name.chars().any(char::is_whitespace)
+            && !value.contains(['\n', '\r'])
+        {
+            choices.push(PivotChoice {
+                field: name.clone(),
+                label: name.clone(),
+                value: value.clone(),
+            });
+        }
+    }
+    choices
 }
 
 fn edit_input(key: &KeyEvent, text: &mut String, cursor: &mut usize) -> bool {
@@ -1866,7 +1928,7 @@ fn run(
     let mut export_cursor = export_path.len();
     let mut export_error: Option<String> = None;
     let mut pivot_focused = false;
-    let mut pivot_choices: Vec<(String, String)> = Vec::new();
+    let mut pivot_choices: Vec<PivotChoice> = Vec::new();
     let mut pivot_index = 0usize;
     let mut pivot_offset = 0usize;
     let mut pivot_page = 1usize;
@@ -2205,16 +2267,20 @@ fn run(
                 if pivot_index >= pivot_offset + list_height {
                     pivot_offset = pivot_index + 1 - list_height;
                 }
-                let available = width.saturating_sub(4) as usize;
+                let available = width.saturating_sub(5) as usize;
                 let lines: Vec<Line> = pivot_choices
                     .iter()
                     .enumerate()
                     .skip(pivot_offset)
                     .take(list_height)
-                    .map(|(index, (field, value))| {
+                    .map(|(index, choice)| {
                         let selected = index == pivot_index;
                         let marker = if selected { ">" } else { " " };
-                        let text = format!("{field}: {}", value.replace(['\n', '\r'], " "));
+                        let text = format!(
+                            "{}: {}",
+                            choice.label,
+                            choice.value.replace(['\n', '\r'], " ")
+                        );
                         let label = if text.chars().count() > available {
                             let mut cut: String =
                                 text.chars().take(available.saturating_sub(3)).collect();
@@ -2243,11 +2309,31 @@ fn run(
                     .collect();
                 let prompt = Paragraph::new(lines).block(
                     Block::bordered()
-                        .title(" Pivot from field - Enter apply, Esc cancel ")
+                        .title(format!(
+                            " Pivot {}/{} - Enter apply, Esc cancel ",
+                            (pivot_index + 1).min(pivot_choices.len()),
+                            pivot_choices.len()
+                        ))
                         .title_style(Style::new().bold().cyan())
                         .border_style(Style::new().cyan()),
                 );
                 frame.render_widget(prompt, popup);
+
+                if pivot_choices.len() > list_height {
+                    let mut scrollbar_state =
+                        ScrollbarState::new(pivot_choices.len().saturating_sub(list_height) + 1)
+                            .position(pivot_offset)
+                            .viewport_content_length(list_height);
+                    let scrollbar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
+                        .begin_style(Style::new().cyan())
+                        .end_style(Style::new().cyan())
+                        .thumb_style(Style::new().bold().cyan());
+                    let scrollbar_area = popup.inner(Margin {
+                        vertical: 1,
+                        horizontal: 0,
+                    });
+                    frame.render_stateful_widget(scrollbar, scrollbar_area, &mut scrollbar_state);
+                }
             }
         })?;
 
@@ -2316,9 +2402,9 @@ fn run(
                     KeyCode::Home => pivot_index = 0,
                     KeyCode::End => pivot_index = pivot_choices.len().saturating_sub(1),
                     KeyCode::Enter => {
-                        if let Some((field, value)) = pivot_choices.get(pivot_index) {
-                            let escaped = value.replace('\\', "\\\\").replace('"', "\\\"");
-                            search_query = format!("-{field} \"{escaped}\"");
+                        if let Some(choice) = pivot_choices.get(pivot_index) {
+                            let escaped = choice.value.replace('\\', "\\\\").replace('"', "\\\"");
+                            search_query = format!("-{} \"{escaped}\"", choice.field);
                             search_cursor = search_query.len();
                             filter_dirty = true;
                             pivot_focused = false;
@@ -2422,18 +2508,7 @@ fn run(
                             .get(selected_event)
                             .and_then(|&event_index| events.get(event_index));
                         if let Some(event) = selected {
-                            pivot_choices = event
-                                .fields
-                                .iter()
-                                .filter(|(name, value)| {
-                                    !name.is_empty()
-                                        && !name.starts_with('-')
-                                        && !name.starts_with('!')
-                                        && !name.chars().any(char::is_whitespace)
-                                        && !value.contains(['\n', '\r'])
-                                })
-                                .cloned()
-                                .collect();
+                            pivot_choices = pivot_choices_for_event(event);
                             if pivot_choices.is_empty() {
                                 copy_status = Some("no pivotable fields".to_string());
                             } else {
@@ -3011,5 +3086,68 @@ mod tests {
         );
         assert_eq!(text, "ab");
         assert_eq!(cursor, 2);
+    }
+
+    #[test]
+    fn pivot_includes_source_ids_and_prefers_event_fields() {
+        let data = json!({
+            "Event": {
+                "System": {
+                    "Provider": {"#attributes": {"Name": "Microsoft-Windows-Security-Auditing"}},
+                    "EventID": 4624,
+                    "Level": 4,
+                    "TimeCreated": {"#attributes": {"SystemTime": "2021-01-01T00:00:00Z"}},
+                    "EventRecordID": 99,
+                    "Execution": {"#attributes": {"ProcessID": 644, "ThreadID": 696}},
+                    "Computer": "HOST01",
+                    "Channel": "Security"
+                },
+                "EventData": {
+                    "ProcessId": "7280",
+                    "ThreadId": "9999",
+                    "Source": "field-source"
+                }
+            }
+        });
+        let event = event_from_json(&data, &HashMap::new(), "/cases/Security.evtx").unwrap();
+        let choices = pivot_choices_for_event(&event);
+        assert!(
+            choices
+                .iter()
+                .any(|choice| choice.field == "PID" && choice.value == "644")
+        );
+        assert!(
+            choices
+                .iter()
+                .any(|choice| choice.field == "TID" && choice.value == "696")
+        );
+        assert!(
+            choices
+                .iter()
+                .any(|choice| choice.field == "EventID" && choice.value == "4624")
+        );
+        assert!(choices.iter().any(|choice| {
+            choice.field == "SourceFile" && choice.value == "/cases/Security.evtx"
+        }));
+        assert!(
+            choices
+                .iter()
+                .any(|choice| choice.field == "ProcessId" && choice.value == "7280")
+        );
+
+        let events = vec![event];
+        assert_eq!(filter_events(&events, "-ProcessId 7280"), vec![0]);
+        assert_eq!(filter_events(&events, "-ThreadId 9999"), vec![0]);
+        assert_eq!(filter_events(&events, "-PID 644"), vec![0]);
+        assert_eq!(filter_events(&events, "-TID 696"), vec![0]);
+        assert_eq!(
+            filter_events(&events, "-SourceFile \"Security.evtx\""),
+            vec![0]
+        );
+        assert_eq!(filter_events(&events, "-Source \"field-source\""), vec![0]);
+        assert_eq!(
+            filter_events(&events, "-ProcessId 644"),
+            Vec::<usize>::new()
+        );
     }
 }
