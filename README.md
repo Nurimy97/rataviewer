@@ -16,7 +16,7 @@ Requires Rust 1.85 or newer (2024 edition).
 
 ![Events and details](gifs/events.gif)
 
-Events from all selected files are merged into one chronological timeline. Browse with Up/Down or k/j, move by page with PageUp/PageDown, or jump with Home/End. Details shows the full UTC timestamp, Level, EventRecordID, process/thread IDs, source file, description, EventData and UserData. Scroll longer entries with Ctrl+U/Ctrl+D. Esc asks before quitting.
+Events from all selected files are merged into one chronological timeline. Browse with Up/Down or k/j, move by page with PageUp/PageDown, or jump with Home/End. Details shows the full UTC timestamp, Level, EventRecordID, process/thread IDs, source file, description, EventData and UserData. Scroll longer entries with Ctrl+PageUp/Ctrl+PageDown. Esc asks before quitting.
 
 ![Search](gifs/search.gif)
 

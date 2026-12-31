@@ -2041,7 +2041,7 @@ fn run(
                             Span::raw("first / last event"),
                         ]),
                         Line::from(vec![
-                            Span::styled("Ctrl+U / Ctrl+D   ", key_style),
+                            Span::styled("Ctrl+PgUp/PgDn    ", key_style),
                             Span::raw("scroll details"),
                         ]),
                         Line::from(vec![
@@ -2558,6 +2558,12 @@ fn run(
                     detail_scroll = 0;
                     copy_status = None;
                 }
+                KeyCode::PageDown if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                    detail_scroll = detail_scroll.saturating_add(detail_page);
+                }
+                KeyCode::PageUp if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                    detail_scroll = detail_scroll.saturating_sub(detail_page);
+                }
                 KeyCode::PageDown => {
                     let last = visible.len().saturating_sub(1);
                     let page = event_page.max(1);
@@ -2580,18 +2586,6 @@ fn run(
                     selected_event = visible.len().saturating_sub(1);
                     detail_scroll = 0;
                     copy_status = None;
-                }
-                KeyCode::Char(c)
-                    if key.modifiers.contains(KeyModifiers::CONTROL)
-                        && c.eq_ignore_ascii_case(&'d') =>
-                {
-                    detail_scroll = detail_scroll.saturating_add(detail_page);
-                }
-                KeyCode::Char(c)
-                    if key.modifiers.contains(KeyModifiers::CONTROL)
-                        && c.eq_ignore_ascii_case(&'u') =>
-                {
-                    detail_scroll = detail_scroll.saturating_sub(detail_page);
                 }
                 _ => {}
             }
