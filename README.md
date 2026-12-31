@@ -5,8 +5,9 @@ A terminal UI for browsing Windows Event Log (`.evtx`) files, written in Rust wi
 ## Usage
 
 ```sh
-cargo run --release -- path/to/file.evtx
-cargo run --release -- path/to/folder
+cargo install --path .
+rataviewer path/to/file.evtx
+rataviewer path/to/folder
 ```
 
 Requires Rust 1.85 or newer (2024 edition).
@@ -15,19 +16,19 @@ Requires Rust 1.85 or newer (2024 edition).
 
 ![Events and details](gifs/events.gif)
 
-Browse events with Up/Down or k/j, inspect their fields in Details, and scroll longer entries with PageUp/PageDown.
+Events from all selected files are merged into one chronological timeline. Browse with Up/Down or k/j, move by page with PageUp/PageDown, or jump with Home/End. Details shows the full UTC timestamp, Level, EventRecordID, process/thread IDs, source file, description, EventData and UserData. Scroll longer entries with Ctrl+U/Ctrl+D. Esc asks before quitting.
 
 ![Search](gifs/search.gif)
 
-Open Actions with Enter, choose Search, and filter with `-Field "value"` filters such as `-EventID "1" -Contains "powershell"`. Prefix a filter with `!` to exclude matches, for example `-!Provider "Sysmon"` or `-!Contains "keyword"`.
+Open Actions with Enter and choose Search. Plain words search every visible field, so `powershell` works directly. Quoted phrases, `-Field "value"`, `-!Field "value"`, `-Regex "pattern"`, `-After` and `-Before` are supported. Combine terms with AND or `OR`; for example `"logon success" -After 2021-04-20 -!Provider Sysmon` or `-EventID 4104 OR -Regex "mimikatz|lsass"`.
 
 ![Actions](gifs/actions.gif)
 
-Use Actions to focus Search, copy the selected event to the clipboard, view Help, close the menu, or exit.
+Use Actions to search, copy the selected event, export the filtered view to `.csv` or `.jsonl`, pivot on a field value from the selected event, view Help, close the menu, or exit. Existing export files are never overwritten.
 
 ![Folder selection](gifs/folder.gif)
 
-Pass a folder to scan it recursively and select which `.evtx` files to load.
+Pass a folder to scan it recursively and select which `.evtx` files to load. A damaged file or unreadable record is skipped and counted instead of aborting the whole load; the Events title shows the count and the skipped files are listed after exit.
 
 ## License
 
