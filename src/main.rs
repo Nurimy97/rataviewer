@@ -28,6 +28,12 @@ struct LogEvent {
     record_id: Option<String>,
     process_id: Option<String>,
     thread_id: Option<String>,
+    version: Option<String>,
+    task: Option<String>,
+    opcode: Option<String>,
+    keywords: Option<String>,
+    activity_id: Option<String>,
+    user_id: Option<String>,
     provider: String,
     provider_guid: Option<String>,
     computer: String,
@@ -739,6 +745,14 @@ fn event_from_json(
     let execution = &system["Execution"]["#attributes"];
     let process_id = non_empty(scalar_text(&execution["ProcessID"]));
     let thread_id = non_empty(scalar_text(&execution["ThreadID"]));
+    let version = non_empty(scalar_text(&system["Version"]));
+    let task = non_empty(scalar_text(&system["Task"]));
+    let opcode = non_empty(scalar_text(&system["Opcode"]));
+    let keywords = non_empty(scalar_text(&system["Keywords"]));
+    let activity_id = non_empty(scalar_text(
+        &system["Correlation"]["#attributes"]["ActivityID"],
+    ));
+    let user_id = non_empty(scalar_text(&system["Security"]["#attributes"]["UserID"]));
     let (short_description, description) = match descriptions
         .get(&provider_key(&provider))
         .and_then(|events| events.get(&id))
@@ -768,6 +782,12 @@ fn event_from_json(
         record_id,
         process_id,
         thread_id,
+        version,
+        task,
+        opcode,
+        keywords,
+        activity_id,
+        user_id,
         provider,
         provider_guid,
         computer: scalar_text(&system["Computer"]),
@@ -1559,6 +1579,153 @@ fn write_csv_row(writer: &mut impl Write, cells: &[String]) -> io::Result<()> {
     writeln!(writer, "{line}")
 }
 
+fn xml_escape(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len());
+    for character in value.chars() {
+        match character {
+            '&' => escaped.push_str("&amp;"),
+            '<' => escaped.push_str("&lt;"),
+            '>' => escaped.push_str("&gt;"),
+            '"' => escaped.push_str("&quot;"),
+            '\'' => escaped.push_str("&apos;"),
+            '\t' | '\n' | '\r' => escaped.push(character),
+            '\u{0}'..='\u{8}' | '\u{B}' | '\u{C}' | '\u{E}'..='\u{1F}' => {
+                escaped.push('\u{FFFD}');
+            }
+            '\u{FFFE}' | '\u{FFFF}' => escaped.push('\u{FFFD}'),
+            _ => escaped.push(character),
+        }
+    }
+    escaped
+}
+
+fn write_xml_events(
+    writer: &mut impl Write,
+    events: &[LogEvent],
+    visible: &[usize],
+) -> io::Result<()> {
+    writeln!(writer, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>")?;
+    writeln!(writer, "<Events>")?;
+    for &index in visible {
+        let event = &events[index];
+        writeln!(
+            writer,
+            "  <Event xmlns=\"http://schemas.microsoft.com/win/2004/08/events/event\" sourceFile=\"{}\">",
+            xml_escape(&event.source)
+        )?;
+        writeln!(writer, "    <System>")?;
+        match &event.provider_guid {
+            Some(guid) => writeln!(
+                writer,
+                "      <Provider Name=\"{}\" Guid=\"{}\"/>",
+                xml_escape(&event.provider),
+                xml_escape(guid)
+            )?,
+            None => writeln!(
+                writer,
+                "      <Provider Name=\"{}\"/>",
+                xml_escape(&event.provider)
+            )?,
+        }
+        writeln!(writer, "      <EventID>{}</EventID>", event.id)?;
+        if let Some(version) = &event.version {
+            writeln!(writer, "      <Version>{}</Version>", xml_escape(version))?;
+        }
+        if let Some(level) = event.level {
+            writeln!(writer, "      <Level>{level}</Level>")?;
+        }
+        if let Some(task) = &event.task {
+            writeln!(writer, "      <Task>{}</Task>", xml_escape(task))?;
+        }
+        if let Some(opcode) = &event.opcode {
+            writeln!(writer, "      <Opcode>{}</Opcode>", xml_escape(opcode))?;
+        }
+        if let Some(keywords) = &event.keywords {
+            writeln!(
+                writer,
+                "      <Keywords>{}</Keywords>",
+                xml_escape(keywords)
+            )?;
+        }
+        writeln!(
+            writer,
+            "      <TimeCreated SystemTime=\"{}\"/>",
+            xml_escape(&event.time)
+        )?;
+        if let Some(record_id) = &event.record_id {
+            writeln!(
+                writer,
+                "      <EventRecordID>{}</EventRecordID>",
+                xml_escape(record_id)
+            )?;
+        }
+        match &event.activity_id {
+            Some(activity_id) => writeln!(
+                writer,
+                "      <Correlation ActivityID=\"{}\"/>",
+                xml_escape(activity_id)
+            )?,
+            None => writeln!(writer, "      <Correlation/>")?,
+        }
+        let mut execution_attrs = Vec::new();
+        if let Some(process_id) = &event.process_id {
+            execution_attrs.push(format!("ProcessID=\"{}\"", xml_escape(process_id)));
+        }
+        if let Some(thread_id) = &event.thread_id {
+            execution_attrs.push(format!("ThreadID=\"{}\"", xml_escape(thread_id)));
+        }
+        if execution_attrs.is_empty() {
+            writeln!(writer, "      <Execution/>")?;
+        } else {
+            writeln!(writer, "      <Execution {}/>", execution_attrs.join(" "))?;
+        }
+        writeln!(
+            writer,
+            "      <Channel>{}</Channel>",
+            xml_escape(&event.channel)
+        )?;
+        writeln!(
+            writer,
+            "      <Computer>{}</Computer>",
+            xml_escape(&event.computer)
+        )?;
+        if let Some(user_id) = &event.user_id {
+            writeln!(
+                writer,
+                "      <Security UserID=\"{}\"/>",
+                xml_escape(user_id)
+            )?;
+        }
+        writeln!(writer, "    </System>")?;
+
+        if event.fields.is_empty() {
+            writeln!(writer, "    <EventData/>")?;
+        } else {
+            writeln!(writer, "    <EventData>")?;
+            for (name, value) in &event.fields {
+                writeln!(
+                    writer,
+                    "      <Data Name=\"{}\">{}</Data>",
+                    xml_escape(name),
+                    xml_escape(value)
+                )?;
+            }
+            writeln!(writer, "    </EventData>")?;
+        }
+        if let Some(description) = &event.description {
+            writeln!(writer, "    <RenderingInfo Culture=\"en-US\">")?;
+            writeln!(
+                writer,
+                "      <Message>{}</Message>",
+                xml_escape(description)
+            )?;
+            writeln!(writer, "    </RenderingInfo>")?;
+        }
+        writeln!(writer, "  </Event>")?;
+    }
+    writeln!(writer, "</Events>")
+}
+
 fn write_export(
     path: &Path,
     events: &[LogEvent],
@@ -1640,7 +1807,9 @@ fn write_export(
                     .map_err(|err| format!("could not write `{}`: {err}", path.display()))?;
             }
         }
-        _ => return Err("use a .csv or .jsonl output path".to_string()),
+        "xml" => write_xml_events(&mut writer, events, visible)
+            .map_err(|err| format!("could not write `{}`: {err}", path.display()))?,
+        _ => return Err("use a .csv, .jsonl or .xml output path".to_string()),
     }
     writer
         .flush()
@@ -1659,8 +1828,8 @@ fn export_events(events: &[LogEvent], visible: &[usize], path: &Path) -> Result<
         .and_then(|extension| extension.to_str())
         .map(str::to_lowercase)
         .unwrap_or_default();
-    if !matches!(format.as_str(), "csv" | "jsonl" | "ndjson") {
-        return Err("use a .csv or .jsonl output path".to_string());
+    if !matches!(format.as_str(), "csv" | "jsonl" | "ndjson" | "xml") {
+        return Err("use a .csv, .jsonl or .xml output path".to_string());
     }
     if path.exists() {
         return Err(format!("file already exists: `{}`", path.display()));
@@ -1728,7 +1897,7 @@ fn print_help() {
     println!("Actions:");
     println!("  Search  Free text, phrases, -Field, -Regex, -After/-Before and OR");
     println!("  Copy    Copy the selected event to the clipboard");
-    println!("  Export  Write the filtered view to a .csv or .jsonl file");
+    println!("  Export  Write the filtered view to .csv, .jsonl or .xml");
     println!("  Export event  Write only the highlighted event");
     println!("  Pivot   Filter by a field value from the selected event");
     println!("  Help    Show the in-app key bindings");
@@ -2252,7 +2421,7 @@ fn run(
                 let mut lines = vec![
                     Line::from(scope),
                     Line::from(format!("Path: {export_path}")),
-                    Line::from("Enter save   Esc cancel   (.csv or .jsonl)"),
+                    Line::from("Enter save   Esc cancel   (.csv, .jsonl or .xml)"),
                     Line::from(if export_single {
                         "Exports only the highlighted event; existing files are not overwritten."
                     } else {
@@ -3105,6 +3274,67 @@ mod tests {
 
         let _ = fs::remove_file(&csv_path);
         let _ = fs::remove_file(&jsonl_path);
+    }
+
+    #[test]
+    fn exports_xml_with_escaping_and_system_metadata() {
+        let data = json!({
+            "Event": {
+                "System": {
+                    "Provider": {"#attributes": {"Name": "Test & Co", "Guid": "{test-guid}"}},
+                    "EventID": 4104,
+                    "Version": 1,
+                    "Level": 3,
+                    "Task": 2,
+                    "Opcode": 0,
+                    "Keywords": "0x8020000000000000",
+                    "TimeCreated": {"#attributes": {"SystemTime": "2021-01-01T00:00:00.1234567Z"}},
+                    "EventRecordID": 55,
+                    "Correlation": {"#attributes": {"ActivityID": "{activity-id}"}},
+                    "Execution": {"#attributes": {"ProcessID": 123, "ThreadID": 456}},
+                    "Channel": "Test/Operational",
+                    "Computer": "HOST<1>",
+                    "Security": {"#attributes": {"UserID": "S-1-5-21-1"}}
+                },
+                "EventData": {
+                    "ScriptBlockText": "if (a < b && c > d) \"x\"\nnext",
+                    "Quote": "it's"
+                }
+            }
+        });
+        let mut event = event_from_json(&data, &HashMap::new(), "/logs/a&b.evtx").unwrap();
+        event.description = Some("Log & <clear>".to_string());
+        event.search_text = build_search_text(&event);
+        let events = vec![event];
+        let path =
+            std::env::temp_dir().join(format!("rataviewer-export-test-{}.xml", std::process::id()));
+        let _ = fs::remove_file(&path);
+
+        assert_eq!(export_events(&events, &[0], &path).unwrap(), 1);
+        let xml = fs::read_to_string(&path).unwrap();
+        assert!(xml.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Events>\n"));
+        assert!(xml.ends_with("</Events>\n"));
+        assert_eq!(xml.matches("<Event ").count(), 1);
+        assert!(xml.contains("sourceFile=\"/logs/a&amp;b.evtx\""));
+        assert!(xml.contains("<Provider Name=\"Test &amp; Co\" Guid=\"{test-guid}\"/>"));
+        assert!(xml.contains("<EventID>4104</EventID>"));
+        assert!(xml.contains("<Version>1</Version>"));
+        assert!(xml.contains("<Level>3</Level>"));
+        assert!(xml.contains("<Task>2</Task>"));
+        assert!(xml.contains("<Opcode>0</Opcode>"));
+        assert!(xml.contains("<Keywords>0x8020000000000000</Keywords>"));
+        assert!(xml.contains("<EventRecordID>55</EventRecordID>"));
+        assert!(xml.contains("<Correlation ActivityID=\"{activity-id}\"/>"));
+        assert!(xml.contains("<Execution ProcessID=\"123\" ThreadID=\"456\"/>"));
+        assert!(xml.contains("<Computer>HOST&lt;1&gt;</Computer>"));
+        assert!(xml.contains("<Security UserID=\"S-1-5-21-1\"/>"));
+        assert!(xml.contains(
+            "<Data Name=\"ScriptBlockText\">if (a &lt; b &amp;&amp; c &gt; d) &quot;x&quot;\nnext</Data>"
+        ));
+        assert!(xml.contains("<Data Name=\"Quote\">it&apos;s</Data>"));
+        assert!(xml.contains("<Message>Log &amp; &lt;clear&gt;</Message>"));
+
+        let _ = fs::remove_file(&path);
     }
 
     #[test]

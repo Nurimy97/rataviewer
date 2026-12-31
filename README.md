@@ -24,7 +24,7 @@ Open Actions with Enter and choose Search. Plain words search every visible fiel
 
 ![Actions](gifs/actions.gif)
 
-Use Actions to search, copy the selected event, export the filtered view or just the highlighted event to `.csv` or `.jsonl`, pivot on a field value from the selected event, view Help, close the menu, or exit. Existing export files are never overwritten.
+Use Actions to search, copy the selected event, export the filtered view or just the highlighted event to `.csv`, `.jsonl` or `.xml`, pivot on a field value from the selected event, view Help, close the menu, or exit. Existing export files are never overwritten.
 
 ![Folder selection](gifs/folder.gif)
 
