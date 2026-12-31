@@ -1,3 +1,4 @@
+use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap};
 use std::fs::{self, File};
 use std::io::{self, BufWriter, IsTerminal, Write};
@@ -321,28 +322,28 @@ fn display_time(raw: &str) -> String {
 fn time_sort_key(raw: &str) -> i128 {
     let bytes = raw.as_bytes();
     if bytes.len() < 19 {
-        return 0;
+        return i128::MAX;
     }
     let number = |start: usize, end: usize| -> Option<i64> {
         std::str::from_utf8(&bytes[start..end]).ok()?.parse().ok()
     };
     let Some(year) = number(0, 4) else {
-        return 0;
+        return i128::MAX;
     };
     let Some(month) = number(5, 7) else {
-        return 0;
+        return i128::MAX;
     };
     let Some(day) = number(8, 10) else {
-        return 0;
+        return i128::MAX;
     };
     let Some(hour) = number(11, 13) else {
-        return 0;
+        return i128::MAX;
     };
     let Some(minute) = number(14, 16) else {
-        return 0;
+        return i128::MAX;
     };
     let Some(second) = number(17, 19) else {
-        return 0;
+        return i128::MAX;
     };
 
     let mut pos = 19;
@@ -704,8 +705,16 @@ fn load_events(
     Ok((events, report))
 }
 
+fn compare_events(left: &LogEvent, right: &LogEvent) -> Ordering {
+    left.timestamp
+        .cmp(&right.timestamp)
+        .then_with(|| left.time.cmp(&right.time))
+        .then_with(|| left.source.cmp(&right.source))
+        .then_with(|| left.record_id.cmp(&right.record_id))
+}
+
 fn sort_events(events: &mut [LogEvent]) {
-    events.sort_by(|left, right| left.timestamp.cmp(&right.timestamp));
+    events.sort_by(compare_events);
 }
 
 fn event_from_json(
@@ -1392,15 +1401,18 @@ fn query_problem(parsed: &[Vec<QueryTerm>]) -> Option<String> {
 }
 
 fn filter_parsed(events: &[LogEvent], parsed: &[Vec<QueryTerm>]) -> Vec<usize> {
-    if parsed.is_empty() {
-        return (0..events.len()).collect();
-    }
-    events
-        .iter()
-        .enumerate()
-        .filter(|(_, event)| event_matches(event, parsed))
-        .map(|(index, _)| index)
-        .collect()
+    let mut visible: Vec<usize> = if parsed.is_empty() {
+        (0..events.len()).collect()
+    } else {
+        events
+            .iter()
+            .enumerate()
+            .filter(|(_, event)| event_matches(event, parsed))
+            .map(|(index, _)| index)
+            .collect()
+    };
+    visible.sort_by(|&left, &right| compare_events(&events[left], &events[right]));
+    visible
 }
 
 #[cfg(test)]
@@ -2700,6 +2712,61 @@ mod tests {
         assert!(
             time_sort_key("2021-01-01T00:00:00.0000001Z")
                 < time_sort_key("2021-01-01T00:00:00.0000002Z")
+        );
+    }
+
+    #[test]
+    fn filtered_and_pivoted_views_are_resorted() {
+        let events = vec![
+            make_event(
+                300,
+                "Test",
+                "2021-01-01T00:00:02Z",
+                "alice",
+                "third",
+                "b.evtx",
+            ),
+            make_event(
+                100,
+                "Test",
+                "2021-01-01T00:00:00Z",
+                "alice",
+                "first",
+                "a.evtx",
+            ),
+            make_event(
+                200,
+                "Test",
+                "2021-01-01T00:00:01Z",
+                "alice",
+                "second",
+                "a.evtx",
+            ),
+        ];
+        assert_eq!(filter_events(&events, "-Provider Test"), vec![1, 2, 0]);
+        assert_eq!(
+            filter_events(&events, "-TargetUserName \"alice\""),
+            vec![1, 2, 0]
+        );
+
+        let mut with_unknown_time = vec![
+            make_event(400, "Test", "", "alice", "unknown", "a.evtx"),
+            make_event(
+                401,
+                "Test",
+                "2021-01-01T00:00:03Z",
+                "alice",
+                "known",
+                "a.evtx",
+            ),
+        ];
+        sort_events(&mut with_unknown_time);
+        assert_eq!(
+            with_unknown_time
+                .iter()
+                .map(|event| event.id)
+                .collect::<Vec<_>>(),
+            vec![401, 400]
         );
     }
 
